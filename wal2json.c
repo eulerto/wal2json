@@ -1423,8 +1423,17 @@ tuple_to_stringinfo(LogicalDecodingContext *ctx, TupleDesc tupdesc, HeapTuple tu
 					break;
 				case BYTEAOID:
 					appendStringInfo(&colvalues, "%s", comma);
-					/* string is "\x54617069727573", start after "\x" */
-					escape_json(&colvalues, (outputstr + 2));
+					/*
+					 * With bytea_output = hex, the string is "\x54617069727573"
+					 * and the value starts after the "\x" prefix. With
+					 * bytea_output = escape there is no prefix: skipping two
+					 * bytes would skip into (or past) the end of the string and
+					 * emit unrelated heap bytes into the JSON output.
+					 */
+					if (outputstr[0] == '\\' && outputstr[1] == 'x')
+						escape_json(&colvalues, (outputstr + 2));
+					else
+						escape_json(&colvalues, outputstr);
 					break;
 				default:
 					appendStringInfo(&colvalues, "%s", comma);
@@ -2174,8 +2183,17 @@ pg_decode_write_value(LogicalDecodingContext *ctx, Datum value, bool isnull, Oid
 				appendStringInfoString(ctx->out, "false");
 			break;
 		case BYTEAOID:
-			/* string is "\x54617069727573", start after \x */
-			escape_json(ctx->out, (outstr + 2));
+			/*
+			 * With bytea_output = hex, the string is "\x54617069727573" and
+			 * the value starts after the "\x" prefix. With bytea_output =
+			 * escape there is no prefix: skipping two bytes would skip into
+			 * (or past) the end of the string and emit unrelated heap bytes
+			 * into the JSON output.
+			 */
+			if (outstr[0] == '\\' && outstr[1] == 'x')
+				escape_json(ctx->out, (outstr + 2));
+			else
+				escape_json(ctx->out, outstr);
 			break;
 		default:
 			escape_json(ctx->out, outstr);
